@@ -1,0 +1,28 @@
+name: BargainPounce store scan
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: bargainpounce-scan
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Scan stores
+        run: node scan.mjs
+        env:
+          BASE_URL: ${{ secrets.BASE_URL }}
+          SCANNER_INGEST_TOKEN: ${{ secrets.SCANNER_INGEST_TOKEN }}
