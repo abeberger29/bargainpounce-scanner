@@ -51,17 +51,23 @@ function retryAfterSeconds(value) {
 const num = (v) => { const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN; return Number.isFinite(n) && n > 0 ? n : null; };
 
 /** A product is worth sending when an in-stock variant is marked down by at least the store's minimum. */
+/** Any markdown at all: the site uses the count to tell an "always on sale" store. */
+function hasMarkdown(product) {
+  return Array.isArray(product?.variants) && product.variants.some((v) => { const price = num(v?.price), was = num(v?.compare_at_price); return price && was && was > price; });
+}
+
+/** 30% off (the store's minimum), or 25% when the original price is $300 or more — the same rule as the site (minPctFor). */
 function isMarkedDown(product, minPct) {
   return Array.isArray(product?.variants) && product.variants.some((v) => {
     const price = num(v?.price), was = num(v?.compare_at_price);
-    return v?.available === true && price && was && was > price && Math.floor(((was - price) / was) * 100 + 1e-9) >= minPct;
+    return v?.available === true && price && was && was > price && Math.floor(((was - price) / was) * 100 + 1e-9) >= (was >= 300 && minPct <= 30 ? Math.min(minPct, 25) : minPct);
   });
 }
 
 /** Only the fields the site reads, to keep the upload small. */
 function trim(product) {
   return {
-    id: product.id, handle: product.handle, title: product.title, vendor: product.vendor, product_type: product.product_type,
+    id: product.id, variants_total: (product.variants ?? []).length, handle: product.handle, title: product.title, vendor: product.vendor, product_type: product.product_type,
     tags: Array.isArray(product.tags) ? product.tags.slice(0, 80) : product.tags,
     options: Array.isArray(product.options) ? product.options.map((o) => ({ name: o?.name, position: o?.position })) : [],
     images: Array.isArray(product.images) ? product.images.slice(0, 3).map((i) => ({ src: i?.src })) : [],
@@ -127,12 +133,14 @@ async function readStore(store) {
     if (!products) { if (tiny) return tiny; throw new Error("Store did not return a catalog"); }
     const found = [];
     let itemsSeen = 0;
+    let markedDown = 0;
     // "complete" tells the site every page of the sale catalog was read to its end, so it may retire what is no longer on sale.
     let complete = false;
     let dropped = false;
     for (let page = 1; ; page++) {
       itemsSeen += products.length;
       for (const p of products) {
+        if (hasMarkdown(p)) markedDown++;
         if (!isMarkedDown(p, store.minDiscountPct ?? 30)) continue;
         if (found.length < MAX_PRODUCTS) found.push(trim(p)); else dropped = true;
       }
@@ -142,7 +150,7 @@ async function readStore(store) {
       if (!next) break;
       products = next;
     }
-    const read = { status: "ok", itemsSeen, catalogPath: path, probed: paths.length === ALLOWED_PATHS.length || paths[0] !== path, complete: complete && !dropped, products: found };
+    const read = { status: "ok", itemsSeen, catalogPath: path, probed: paths.length === ALLOWED_PATHS.length || paths[0] !== path, complete: complete && !dropped, markedDown, products: found };
     // The store moved its sale (a sale page with one product while the catalog is full of markdowns): keep looking, and keep whichever finds more.
     if (path !== FULL_CATALOG && itemsSeen < TINY_SALE_PAGE) { if (!tiny || found.length > tiny.products.length) tiny = read; continue; }
     return tiny && tiny.products.length >= found.length ? tiny : read;
