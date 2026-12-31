@@ -1,10 +1,12 @@
+# Copy this file to .github/workflows/scan.yml in your scanner repository.
 name: BargainPounce store scan
 
 on:
   schedule:
-    - cron: "7,37 * * * *"
-  workflow_dispatch: {}
+    - cron: "7,37 * * * *" # every 30 minutes
+  workflow_dispatch: {} # "Run workflow" button, and the site's own trigger
 
+# One run at a time. A run that is still going is never cancelled: the next one waits for it.
 concurrency:
   group: bargainpounce-scan
   cancel-in-progress: false
@@ -15,7 +17,7 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 28 # the script stops by itself after 24 minutes
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,3 +28,5 @@ jobs:
         env:
           BASE_URL: ${{ secrets.BASE_URL }}
           SCANNER_INGEST_TOKEN: ${{ secrets.SCANNER_INGEST_TOKEN }}
+          # Optional: stores read at the same time (1-16, default 8).
+          # SCAN_CONCURRENCY: "8"
